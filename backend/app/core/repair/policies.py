@@ -24,7 +24,7 @@ from app.core.repair.search import Plan, RepairSearch, SearchOutcome, SearchStat
 
 @dataclass(frozen=True)
 class PolicyParams:
-    beam_width: int = 5            # R9 grid {1, 3, 5, 10}; tuned on dev only
+    beam_width: int = 10           # W* = 10, tuned on dev from the R9 grid {1, 3, 5, 10} (preregistration.yaml)
     seed: int = 0                  # random search (and later the GA); set per scenario × run by the harness
     max_draw_factor: int = 20      # random search stops after budget × this many draws (tiny spaces repeat)
     max_stall_draws: int = 200     # … or after this many draws in a row found no new repair

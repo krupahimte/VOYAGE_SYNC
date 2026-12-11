@@ -11,9 +11,9 @@ export interface Toast {
 }
 
 const TONES = {
-  info: { border: "var(--color-border)", icon: "var(--color-accent)" },
-  success: { border: "var(--color-accent-mid)", icon: "var(--color-accent)" },
-  warning: { border: "var(--color-warning-border)", icon: "#b87c20" },
+  info: { icon: "var(--vs-lime)" },
+  success: { icon: "var(--vs-lime)" },
+  warning: { icon: "#f2b55a" },
 } as const;
 
 /** T1 notifications ("Rebooked pickup for 19:30 · Undo") and short confirmations. */
@@ -50,28 +50,34 @@ function ToastItem({ toast, onDismiss, onUndo }: { toast: Toast; onDismiss: (id:
   const tone = TONES[toast.tone];
   return (
     <div
-      className="rounded-lg px-4 py-3 flex gap-3 items-start"
-      style={{ backgroundColor: "var(--color-surface)", border: `1px solid ${tone.border}`, boxShadow: "var(--shadow-raised)" }}
+      className="on-dark px-4 py-3.5 flex gap-3 items-start rise"
+      style={{ backgroundColor: "var(--vs-cobalt-deep)", color: "#fff", borderRadius: 16, boxShadow: "var(--shadow-lift)", animationDuration: "0.45s" }}
     >
       <span style={{ color: tone.icon, marginTop: 2 }} aria-hidden="true">
-        {toast.tone === "success" ? <CheckCircle size={15} strokeWidth={1.75} /> : <Bell size={15} strokeWidth={1.75} />}
+        {toast.tone === "success" ? <CheckCircle size={17} strokeWidth={2} /> : <Bell size={17} strokeWidth={2} />}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium" style={{ color: "var(--color-text-primary)" }}>{toast.title}</p>
-        {toast.body && <p className="text-xs mt-0.5" style={{ color: "var(--color-text-secondary)" }}>{toast.body}</p>}
+        <p className="font-semibold">{toast.title}</p>
+        {toast.body && <p className="text-sm mt-0.5" style={{ color: "var(--vs-on-dark-soft)" }}>{toast.body}</p>}
         {toast.undoActionId && (
           <button
             type="button"
-            className="chip mt-2"
-            style={{ padding: "0.25rem 0.75rem" }}
+            className="btn-primary btn-sm mt-2.5"
+            style={{ padding: "0.3125rem 0.875rem" }}
             onClick={() => onUndo(toast.undoActionId!, toast.id)}
           >
-            <Undo2 size={12} strokeWidth={1.75} className="mr-1" aria-hidden="true" /> Undo
+            <Undo2 size={14} strokeWidth={2} aria-hidden="true" /> Undo
           </button>
         )}
       </div>
-      <button type="button" onClick={() => onDismiss(toast.id)} aria-label="Dismiss" style={{ color: "var(--color-text-muted)", background: "none", border: "none", cursor: "pointer" }}>
-        <X size={14} />
+      <button
+        type="button"
+        onClick={() => onDismiss(toast.id)}
+        aria-label="Dismiss"
+        className="inline-flex items-center justify-center w-7 h-7 rounded-full hover:bg-white/10"
+        style={{ color: "var(--vs-on-dark-soft)", background: "none", border: "none", cursor: "pointer" }}
+      >
+        <X size={15} />
       </button>
     </div>
   );

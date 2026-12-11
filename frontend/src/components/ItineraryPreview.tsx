@@ -1,10 +1,8 @@
-import { Plane, Bus, Hotel, Calendar, Wallet, CloudSun, Trees } from "lucide-react";
+import { Plane, Bus, Hotel, Wallet, CloudSun, Trees } from "lucide-react";
+import type { ReactNode } from "react";
 import type { TripItinerary } from "../types/trip";
 
-/**
- * The generated itinerary, rendered inside the AdaptivePlanPreview card.
- * Uses the same tokens and card styles as the rest of the planner.
- */
+/** The generated itinerary: getting there, stay, day by day, budget. */
 export default function ItineraryPreview({ itinerary }: { itinerary: TripItinerary }) {
   const { currency } = itinerary;
   const money = (n: unknown) =>
@@ -15,15 +13,48 @@ export default function ItineraryPreview({ itinerary }: { itinerary: TripItinera
   const budget = itinerary.budget;
 
   return (
-    <div className="space-y-5">
-      {/* Flights + transfers */}
-      <div>
-        <p className="section-label mb-2">Getting there</p>
-        <div className="grid gap-2 sm:grid-cols-2">
+    <div className="space-y-10">
+      {budget && (
+        <div
+          className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-8 p-6"
+          style={{
+            borderRadius: "var(--radius-large)",
+            background: budget.within_budget
+              ? "linear-gradient(120deg, var(--vs-mist), #fff 70%)"
+              : "linear-gradient(120deg, var(--vs-ochre-wash), #fff 70%)",
+            boxShadow: "var(--shadow-ring)",
+          }}
+          role="note"
+        >
+          <div className="flex items-center gap-3 shrink-0">
+            <span
+              className="inline-flex items-center justify-center w-11 h-11 rounded-full"
+              style={{ background: budget.within_budget ? "var(--vs-forest)" : "var(--vs-ochre)", color: budget.within_budget ? "var(--vs-lime)" : "#fff" }}
+              aria-hidden="true"
+            >
+              <Wallet size={20} strokeWidth={2} />
+            </span>
+            <p className="text-[1.75rem] font-black tracking-[-0.03em] tabular leading-none" style={{ color: "var(--vs-forest)" }}>
+              {money(budget.total_cost)}
+              <span className="text-base font-semibold tracking-normal" style={{ color: "var(--vs-charcoal)" }}> of {money(budget.budget_limit)}</span>
+            </p>
+          </div>
+          <div className="min-w-0">
+            <p className="font-semibold" style={{ color: budget.within_budget ? "var(--vs-forest)" : "var(--vs-ochre)" }}>
+              {budget.within_budget ? "Within budget" : "Over budget"}
+            </p>
+            <p className="text-[0.9375rem]" style={{ color: "var(--vs-charcoal)" }}>{String(budget.explanation ?? "")}</p>
+          </div>
+        </div>
+      )}
+
+      <Group title="Getting there">
+        <div className="grid gap-3 sm:grid-cols-2">
           {itinerary.flights.map((f) => (
             <ItemCard
               key={f.node_id}
-              icon={<Plane size={15} strokeWidth={1.75} />}
+              icon={<Plane size={17} strokeWidth={2} />}
+              tone="cobalt"
               title={`${f.origin} → ${f.destination}`}
               lines={[
                 `${f.airline} ${f.flight_number} · ${f.departure_date}`,
@@ -36,7 +67,8 @@ export default function ItineraryPreview({ itinerary }: { itinerary: TripItinera
           {itinerary.transfers.map((t) => (
             <ItemCard
               key={t.node_id}
-              icon={<Bus size={15} strokeWidth={1.75} />}
+              icon={<Bus size={17} strokeWidth={2} />}
+              tone="mist"
               title={t.direction === "departure" ? "Transfer to airport" : "Airport transfer"}
               lines={[
                 `${t.pickup_location} → ${t.dropoff_location}`,
@@ -46,14 +78,13 @@ export default function ItineraryPreview({ itinerary }: { itinerary: TripItinera
             />
           ))}
         </div>
-      </div>
+      </Group>
 
-      {/* Stay */}
       {itinerary.stay && (
-        <div>
-          <p className="section-label mb-2">Stay</p>
+        <Group title="Stay">
           <ItemCard
-            icon={<Hotel size={15} strokeWidth={1.75} />}
+            icon={<Hotel size={17} strokeWidth={2} />}
+            tone="wine"
             title={String(itinerary.stay.hotel_name)}
             lines={[
               `${itinerary.stay.check_in} → ${itinerary.stay.check_out} · ${itinerary.stay.nights} nights`,
@@ -63,48 +94,34 @@ export default function ItineraryPreview({ itinerary }: { itinerary: TripItinera
             aside={money(itinerary.stay.cost)}
             badge={bookingBadge(itinerary.stay)}
           />
-        </div>
+        </Group>
       )}
 
-      {/* Days */}
-      <div>
-        <p className="section-label mb-2">Day by day</p>
-        <ol className="space-y-2" role="list">
+      <Group title="Day by day">
+        <ol className="space-y-3" role="list">
           {itinerary.days.map((d) => (
-            <li
-              key={d.day}
-              className="rounded-lg p-3"
-              style={{ border: "1px solid var(--color-border)", backgroundColor: "var(--color-surface)" }}
-            >
-              <div className="flex items-center justify-between gap-2 mb-1.5">
-                <p className="text-xs font-semibold flex items-center gap-1.5" style={{ color: "var(--color-text-primary)" }}>
-                  <Calendar size={13} strokeWidth={1.75} style={{ color: "var(--color-accent)" }} aria-hidden="true" />
-                  Day {d.day} · {d.date} — {d.theme}
-                </p>
-                {d.weather?.condition && (
-                  <span className="text-xs flex items-center gap-1" style={{ color: "var(--color-text-muted)" }}>
-                    <CloudSun size={12} strokeWidth={1.75} aria-hidden="true" />
-                    {d.weather.condition.replace("_", " ")}
-                    {typeof d.weather.temperature_high_c === "number" && ` · ${d.weather.temperature_high_c}°C`}
-                  </span>
-                )}
+            <li key={d.day} className="day-card">
+              <div className="head">
+                <span className="num">Day {d.day}</span>
+                <span className="theme">{d.theme}</span>
+                <span className="meta-row">
+                  <span className="tabular">{d.date}</span>
+                  {d.weather?.condition && (
+                    <span className="pill">
+                      <CloudSun size={12} strokeWidth={2} aria-hidden="true" />
+                      {d.weather.condition.replace("_", " ")}
+                      {typeof d.weather.temperature_high_c === "number" && ` · ${d.weather.temperature_high_c}°C`}
+                    </span>
+                  )}
+                </span>
               </div>
-              {d.activities.length === 0 ? (
-                <p className="text-xs" style={{ color: "var(--color-text-muted)" }}>No activities scheduled.</p>
-              ) : (
-                <ul className="space-y-0.5" role="list">
+              {d.activities.length === 0 ? <p className="text-[0.9375rem]" style={{ color: "var(--vs-slate)" }}>No activities scheduled.</p> : (
+                <ul role="list">
                   {d.activities.map((a) => (
-                    <li key={a.start} className="text-xs flex items-start gap-2" style={{ color: "var(--color-text-secondary)" }}>
-                      <span className="tabular-nums w-10 shrink-0" style={{ color: "var(--color-text-muted)" }}>{a.time}</span>
-                      <span className="min-w-0 flex-1">
-                        {a.name}
-                        {a.description && a.description !== `${a.time} — ${a.name}.` && (
-                          <span className="block" style={{ color: "var(--color-text-muted)" }}>{a.description}</span>
-                        )}
-                      </span>
-                      {a.outdoor && (
-                        <Trees size={11} strokeWidth={1.75} aria-label="Outdoor" className="mt-0.5" style={{ color: "var(--color-text-muted)" }} />
-                      )}
+                    <li key={a.start} className={`act ${(parseInt(a.time, 10) < 12 ? "am" : parseInt(a.time, 10) < 17 ? "pm" : "eve")}`}>
+                      <span className="time tabular">{a.time}</span>
+                      <span className="min-w-0 flex-1">{a.name}{a.description && !a.description.includes(a.name) && (<span className="block text-sm" style={{ color: "var(--vs-slate)" }}>{a.description}</span>)}</span>
+                      {a.outdoor && <Trees size={14} strokeWidth={2} aria-label="Outdoor" className="mt-1 shrink-0" style={{ color: "var(--vs-spruce)" }} />}
                     </li>
                   ))}
                 </ul>
@@ -112,41 +129,22 @@ export default function ItineraryPreview({ itinerary }: { itinerary: TripItinera
             </li>
           ))}
         </ol>
-      </div>
+      </Group>
 
-      {/* Data sources */}
-      <p className="text-xs" style={{ color: "var(--color-text-muted)" }}>
+      <p className="text-sm" style={{ color: "var(--vs-slate)" }}>
         Data: {dataSources(itinerary)}
       </p>
+    </div>
+  );
+}
 
-      {/* Budget */}
-      {budget && (
-        <div
-          className="rounded-lg px-4 py-3 flex gap-3 items-start"
-          style={
-            budget.within_budget
-              ? { backgroundColor: "var(--color-accent-light)", border: "1px solid var(--color-accent-light)" }
-              : { backgroundColor: "var(--color-warning-bg)", border: "1px solid var(--color-warning-border)" }
-          }
-          role="note"
-        >
-          <Wallet
-            size={16}
-            strokeWidth={1.75}
-            style={{ color: budget.within_budget ? "var(--color-accent)" : "#b87c20", marginTop: "2px", flexShrink: 0 }}
-            aria-hidden="true"
-          />
-          <div>
-            <p className="text-sm font-medium" style={{ color: budget.within_budget ? "var(--color-accent)" : "#7a5118" }}>
-              {money(budget.total_cost)} of {money(budget.budget_limit)}
-              {budget.within_budget ? " — within budget" : " — over budget"}
-            </p>
-            <p className="text-xs mt-0.5" style={{ color: budget.within_budget ? "var(--color-accent-mid)" : "#9a6a28" }}>
-              {String(budget.explanation ?? "")}
-            </p>
-          </div>
-        </div>
-      )}
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div>
+      <h3 className="panel-title mb-4 flex items-center gap-2">
+        {title}
+      </h3>
+      {children}
     </div>
   );
 }
@@ -171,59 +169,62 @@ function dataSources(it: TripItinerary): string {
 }
 
 /** Risk Gate state of a bookable item (flight or stay). */
-function bookingBadge(item: Record<string, any>): { label: string; tone: "pending" | "ok" | "muted" } | undefined {
+function bookingBadge(item: Record<string, any>): { label: string; tone: keyof typeof BADGE_CLASS } | undefined {
   const delayed = item.status === "delayed" ? ` · delayed ${Math.round(item.delay_minutes / 6) / 10} h` : "";
   switch (item.booking_status) {
     case "awaiting_approval":
       return { label: `Awaiting approval${delayed}`, tone: "pending" };
     case "booked":
-      return { label: `Booked · ${item.booking_ref}${delayed}`, tone: delayed ? "pending" : "ok" };
+      return { label: `Booked · ${item.booking_ref}${delayed}`, tone: delayed ? "delayed" : "ok" };
     case "rejected":
       return { label: "Not booked", tone: "muted" };
     default:
-      return item.status === "delayed" ? { label: `Delayed ${Math.round(item.delay_minutes / 6) / 10} h`, tone: "pending" } : undefined;
+      return item.status === "delayed" ? { label: `Delayed ${Math.round(item.delay_minutes / 6) / 10} h`, tone: "delayed" } : undefined;
   }
 }
 
-const BADGE_STYLES = {
-  pending: { backgroundColor: "var(--color-warning-bg)", color: "#9a6a28" },
-  ok: { backgroundColor: "var(--color-accent-light)", color: "var(--color-accent)" },
-  muted: { backgroundColor: "var(--color-bg-alt)", color: "var(--color-text-muted)" },
+const BADGE_CLASS = { pending: "tag-blue", delayed: "tag-red", ok: "", muted: "tag-fog" } as const;
+
+const TONE = {
+  cobalt: { bg: "var(--vs-cobalt-wash)", fg: "var(--vs-cobalt)", wash: "panel-wash-cobalt" },
+  mist: { bg: "var(--vs-mist)", fg: "var(--vs-forest)", wash: "panel-wash-mist" },
+  wine: { bg: "var(--vs-wine-wash)", fg: "var(--vs-wine)", wash: "panel-wash-wine" },
 } as const;
 
 function ItemCard({
   icon,
+  tone,
   title,
   lines,
   aside,
   badge,
 }: {
-  icon: React.ReactNode;
+  icon: ReactNode;
+  tone: keyof typeof TONE;
   title: string;
   lines: string[];
   aside: string;
-  badge?: { label: string; tone: keyof typeof BADGE_STYLES };
+  badge?: { label: string; tone: keyof typeof BADGE_CLASS };
 }) {
   return (
-    <div
-      className="rounded-lg p-3 flex gap-3 items-start"
-      style={{ border: "1px solid var(--color-border)", backgroundColor: "var(--color-surface)" }}
-    >
-      <span className="mt-0.5" style={{ color: "var(--color-accent)" }}>{icon}</span>
-      <div className="min-w-0 flex-1">
-        <p className="text-xs font-semibold" style={{ color: "var(--color-text-primary)" }}>{title}</p>
-        {lines.map((l) => (
-          <p key={l} className="text-xs mt-0.5" style={{ color: "var(--color-text-muted)" }}>{l}</p>
-        ))}
-        {badge && (
-          <span className="inline-block text-xs font-medium mt-1.5 px-2 py-0.5 rounded-full" style={BADGE_STYLES[badge.tone]}>
-            {badge.label}
-          </span>
-        )}
-      </div>
-      <span className="text-xs font-medium tabular-nums shrink-0" style={{ color: "var(--color-text-secondary)" }}>
-        {aside}
+    <div className={`card p-4 flex gap-3.5 items-start ${TONE[tone].wash}`}>
+      <span
+        className="panel-icon"
+        style={{ background: TONE[tone].bg, color: TONE[tone].fg }}
+        aria-hidden="true"
+      >
+        {icon}
       </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-3">
+          <p className="font-semibold" style={{ color: "var(--vs-obsidian)" }}>{title}</p>
+          <span className="font-bold tabular shrink-0" style={{ color: "var(--vs-forest)" }}>{aside}</span>
+        </div>
+        {lines.map((l) => (
+          <p key={l} className="text-sm mt-0.5" style={{ color: "var(--vs-slate)" }}>{l}</p>
+        ))}
+        {badge && <span className={`tag ${BADGE_CLASS[badge.tone]} mt-2.5`}>{badge.label}</span>}
+      </div>
     </div>
   );
 }

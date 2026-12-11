@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Radio } from "lucide-react";
-import TripGraph, { GraphLegend } from "./TripGraph";
+import TripGraph, { GraphLegend, describe } from "./TripGraph";
+import { eventPhrase, makeHumanize } from "../lib/humanize";
 import DisruptionPanel from "./DisruptionPanel";
 import ApprovalCards from "./ApprovalCards";
 import MetricsPanel from "./MetricsPanel";
@@ -46,7 +47,7 @@ export default function TripWorkspace({
   const [approvals, setApprovals] = useState<GateAction[]>([]);
   const [actions, setActions] = useState<GateAction[]>([]);
   const [presets, setPresets] = useState<DisruptionPreset[]>([]);
-  const [strategy, setStrategy] = useState<Strategy>("contract");
+  const [strategy, setStrategy] = useState<Strategy>("beam");
   const [compare, setCompare] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<DisruptionResult | null>(null);
@@ -88,6 +89,15 @@ export default function TripWorkspace({
     return () => clearTimeout(refreshTimer.current);
   }, [tripId, refresh]);
 
+  const humanize = useMemo(
+    () => makeHumanize(Object.fromEntries((graph?.nodes ?? []).map((n) => [n.id, describe(n).title]))),
+    [graph],
+  );
+  const humanizeRef = useRef(humanize);
+  useEffect(() => {
+    humanizeRef.current = humanize;
+  }, [humanize]);
+
   const pushToast = useCallback((toast: Toast) => {
     if (toasted.current.has(toast.id)) return;
     toasted.current.add(toast.id);
@@ -100,7 +110,7 @@ export default function TripWorkspace({
       pushToast({
         id: a.action_id,
         title: `${a.title} (T1)`,
-        body: a.why ? `Because ${a.why}. Done automatically: you can undo it.` : undefined,
+        body: a.why ? whyText(humanizeRef.current(a.why)) : undefined,
         tone: "info",
         undoActionId: a.undoable ? a.action_id : undefined,
       }),
@@ -197,44 +207,54 @@ export default function TripWorkspace({
 
   const selectedNode = graph?.nodes.find((n) => n.id === selected) ?? null;
   const recent = actions.slice(-8).reverse();
+  // Undo only the newest action per task: older ones were already superseded.
+  const latestPerNode = new Set<string>();
+  const seenNodes = new Set<string>();
+  for (const a of [...actions].reverse()) {
+    if (!seenNodes.has(a.node_id)) {
+      seenNodes.add(a.node_id);
+      latestPerNode.add(a.action_id);
+    }
+  }
 
   return (
-    <section id="live-plan" aria-labelledby="live-heading" className="space-y-5">
-      <div className="flex items-end justify-between gap-3 flex-wrap">
+    <section id="live-plan" aria-labelledby="live-heading" className="space-y-6">
+      <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>
-          <p className="section-label mb-1">Live plan</p>
-          <h2 id="live-heading" className="text-lg font-semibold">Task dependency graph</h2>
+          <h2 id="live-heading" className="section-title">Live plan</h2>
+          <p className="lede mt-3">Your trip as a task dependency graph. Break something and watch only the affected branch change.</p>
         </div>
         <span
-          className="text-xs font-medium px-2.5 py-1 rounded-full flex items-center gap-1.5"
-          style={
-            live === "live"
-              ? { backgroundColor: "var(--color-accent-light)", color: "var(--color-accent)" }
-              : { backgroundColor: "var(--color-bg-alt)", color: "var(--color-text-muted)" }
-          }
-          title={`WebSocket ${live}`}
+          className={`tag ${live === "live" ? "tag-dark" : "tag-fog"}`}
+          style={{ fontSize: "0.8125rem", padding: "0.375rem 0.875rem", background: live === "live" ? undefined : "var(--vs-paper)" }}
+          title={`WebSocket ${live} · trip ${tripId}`}
         >
-          <Radio size={12} aria-hidden="true" /> {live === "live" ? "Live updates" : live === "connecting" ? "Connecting…" : "Offline"} ·{" "}
-          trip {tripId}
+          <Radio size={13} aria-hidden="true" />
+          {live === "live" ? "Live updates" : live === "connecting" ? "Connecting…" : "Offline"}
+          <span className="font-medium opacity-80 tabular">· trip {tripId}</span>
         </span>
       </div>
 
-      {error && <p className="text-sm" style={{ color: "var(--color-danger)" }} role="alert">{error}</p>}
+      {error && (
+        <p className="text-[0.9375rem] px-4 py-3" style={{ color: "var(--vs-red)", background: "var(--vs-red-wash)", borderRadius: "var(--radius-card)" }} role="alert">
+          {error}
+        </p>
+      )}
 
-      <div className="card p-4">
+      <div>
         {graph ? (
           <TripGraph key={tripId} graph={graph} highlight={highlight} selectedId={selected} onSelect={setSelected} />
         ) : (
-          <p className="text-sm p-6" style={{ color: "var(--color-text-muted)" }}>Loading graph…</p>
+          <p className="p-6 panel" style={{ color: "var(--vs-charcoal)" }}>Loading graph…</p>
         )}
-        <div className="mt-3 flex flex-col gap-2">
+        <div className="mt-4 px-2 flex flex-col gap-3">
           <GraphLegend />
           {selectedNode && (
-            <div className="rounded-lg p-3 text-xs" style={{ backgroundColor: "var(--color-surface-raised)", border: "1px solid var(--color-border)" }}>
-              <p className="font-semibold" style={{ color: "var(--color-text-primary)" }}>
+            <div className="p-4 text-sm" style={{ background: "var(--vs-mist)", borderRadius: "var(--radius-card)" }}>
+              <p className="font-semibold" style={{ color: "var(--vs-forest)" }}>
                 {selectedNode.id} · {selectedNode.type} · {selectedNode.status} · version {selectedNode.version}
               </p>
-              <p className="mt-1" style={{ color: "var(--color-text-secondary)" }}>
+              <p className="mt-1" style={{ color: "var(--vs-charcoal)" }}>
                 {Object.entries(selectedNode.output ?? {})
                   .filter(([, v]) => ["string", "number", "boolean"].includes(typeof v))
                   .slice(0, 12)
@@ -246,8 +266,8 @@ export default function TripWorkspace({
         </div>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2 items-start">
-        <div className="space-y-5">
+      <div className="grid gap-6 lg:grid-cols-2 items-start">
+        <div className="min-w-0">
           <DisruptionPanel
             presets={presets}
             strategy={strategy}
@@ -257,40 +277,50 @@ export default function TripWorkspace({
             busy={busy}
             onSimulate={simulate}
             result={result}
+            humanize={humanize}
           />
-          <MetricsPanel metrics={metrics} />
         </div>
-        <div className="space-y-5">
+        <div className="min-w-0">
+          <MetricsPanel metrics={metrics} strategy={strategy} humanize={humanize} />
+        </div>
+        <div className="min-w-0">
           <ApprovalCards approvals={approvals} onDecide={decide} />
-          <section className="card p-5" aria-labelledby="gate-log-heading">
-            <div className="flex items-center gap-2 mb-3">
-              <Activity size={15} strokeWidth={1.75} style={{ color: "var(--color-accent)" }} aria-hidden="true" />
-              <h3 id="gate-log-heading" className="text-sm font-semibold">Risk Gate log</h3>
+        </div>
+        <div className="min-w-0">
+          <section className="panel panel-wash-mist" aria-labelledby="gate-log-heading">
+            <div className="flex items-center gap-3 mb-2">
+              <span className="panel-icon" style={{ background: "var(--vs-forest)", color: "var(--vs-lime)" }} aria-hidden="true">
+                <Activity size={17} strokeWidth={2.25} />
+              </span>
+              <h3 id="gate-log-heading" className="panel-title">Risk Gate log</h3>
             </div>
+            <p className="meta mb-4">T0 runs automatically · T1 runs and notifies, with undo · T2 waits for approval.</p>
             {recent.length === 0 ? (
-              <p className="text-xs" style={{ color: "var(--color-text-muted)" }}>No actions yet.</p>
+              <p className="text-[0.9375rem]" style={{ color: "var(--vs-slate)" }}>No actions yet.</p>
             ) : (
-              <ul className="space-y-1.5" role="list">
+              <ul role="list" className="timeline">
                 {recent.map((a) => (
-                  <li key={a.action_id} className="text-xs flex items-center gap-2">
+                  <li
+                    key={a.action_id}
+                    className={`text-[0.9375rem] flex items-start gap-3 py-2.5 ${a.tier === "T2" ? "t2" : a.tier === "T1" ? "t1" : "t0"}`}
+                  >
                     <TierBadge tier={a.tier} />
-                    <span className="min-w-0 flex-1 truncate" style={{ color: "var(--color-text-secondary)" }} title={a.reasons.join("; ")}>
+                    <span className="min-w-0 flex-1" style={{ color: "var(--vs-charcoal)" }} title={a.reasons.join("; ")}>
                       {a.title}
                     </span>
-                    {a.undoable ? (
-                      <button type="button" className="chip" style={{ padding: "0.1rem 0.6rem" }} onClick={() => undo(a.action_id, "")}>
+                    {a.undoable && latestPerNode.has(a.action_id) ? (
+                      <button type="button" className="btn-secondary btn-sm" style={{ padding: "0.25rem 0.75rem" }} onClick={() => undo(a.action_id, "")}>
                         Undo
                       </button>
                     ) : (
-                      <span style={{ color: "var(--color-text-muted)" }}>{a.status}</span>
+                      <span className="text-sm shrink-0" style={{ color: "var(--vs-slate)" }}>
+                        {a.undoable ? "superseded" : a.status}
+                      </span>
                     )}
                   </li>
                 ))}
               </ul>
             )}
-            <p className="text-xs mt-3" style={{ color: "var(--color-text-muted)" }}>
-              T0 runs automatically · T1 runs and notifies (undo) · T2 waits for approval.
-            </p>
           </section>
         </div>
       </div>
@@ -301,15 +331,13 @@ export default function TripWorkspace({
 }
 
 function TierBadge({ tier }: { tier: string }) {
-  const style =
-    tier === "T2"
-      ? { background: "#eef2f9", color: "#4f6a9a" }
-      : tier === "T1"
-        ? { background: "var(--color-warning-bg)", color: "#9a6a28" }
-        : { background: "var(--color-bg-alt)", color: "var(--color-text-muted)" };
-  return (
-    <span className="font-semibold shrink-0" style={{ ...style, fontSize: 10, padding: "1px 6px", borderRadius: 8 }}>
-      {tier}
-    </span>
-  );
+  const cls = tier === "T2" ? "tag-blue" : tier === "T1" ? "" : "tag-fog";
+  return <span className={`tag ${cls} shrink-0 tabular`}>{tier}</span>;
+}
+
+function whyText(why: string): string {
+  const phrase = eventPhrase(why);
+  return phrase
+    ? `Because of ${phrase}, this was done automatically. You can undo it.`
+    : `Because ${why}. Done automatically: you can undo it.`;
 }

@@ -4,8 +4,9 @@ import type { PlanStatus } from "./TripGoalForm";
 import AdaptivePlanPreview from "./AdaptivePlanPreview";
 import UpcomingTrips from "./UpcomingTrips";
 import TripWorkspace from "./TripWorkspace";
+import HeroGlobe from "./HeroGlobe";
 import type { TripFormValues, TripItinerary } from "../types/trip";
-import { createTrip, getHealth, getItinerary } from "../lib/tripsApi";
+import { createTrip, getItinerary } from "../lib/tripsApi";
 
 const LAST_TRIP_KEY = "voyagesync:lastTrip";
 
@@ -34,29 +35,25 @@ function saveTrip(trip: SavedTrip | null) {
 }
 
 /**
- * Primary page component.
- *
- * Desktop layout (≥ lg):
- *   Left  (2/3): hero copy → form → USP illustration
- *   Right (1/3): upcoming trips sidebar
- *
- * Mobile: single column, sidebar stacks below.
+ * The single page, in demo order:
+ *   1. Forest band: the promise, the measured proof, and the trip form.
+ *   2. Your plan: itinerary (or the how-it-works illustration) + trips sidebar.
+ *   3. Live plan on a fog band: graph, disruptions, metrics, approvals, Risk Gate log.
  */
-export default function TripPlanner() {
+export default function TripPlanner({
+  engineMode,
+  onEngineReachable,
+}: {
+  engineMode: string | null;
+  onEngineReachable: () => void;
+}) {
   const [submitted, setSubmitted] = useState(false);
   const [lastValues, setLastValues] = useState<TripFormValues | null>(null);
   const [status, setStatus] = useState<PlanStatus>("idle");
   const [statusMessage, setStatusMessage] = useState("");
   const [itinerary, setItinerary] = useState<TripItinerary | null>(null);
-  const [engineMode, setEngineMode] = useState<string | null>(null);
   const [tripId, setTripId] = useState<string | null>(null);
   const [savedTrip, setSavedTrip] = useState<SavedTrip | null>(null);
-
-  useEffect(() => {
-    getHealth()
-      .then((h) => setEngineMode(h.mode ?? "mock"))
-      .catch(() => setEngineMode(null));
-  }, []);
 
   // Restore the last trip after a page reload (the backend keeps the graph).
   useEffect(() => {
@@ -89,7 +86,7 @@ export default function TripPlanner() {
       saveTrip(saved);
       setSavedTrip(saved);
       setSubmitted(true);
-      setEngineMode((m) => m ?? "mock");
+      onEngineReachable();
       setStatus("success");
       const source = created.decomposition.source === "llm" ? "" : " (template fallback)";
       setStatusMessage(
@@ -110,148 +107,100 @@ export default function TripPlanner() {
 
   const online = engineMode !== null;
 
-
   return (
     <>
-      {/* ── Hero ──────────────────────────────────────────────────── */}
-      <div
-        style={{ backgroundColor: "var(--color-bg)", borderBottom: "1px solid var(--color-border)" }}
+      {/* ── 1. Cobalt band: promise, proof, form ─────────────────────── */}
+      <section
+        id="plan"
+        aria-labelledby="hero-heading"
+        className="on-dark relative overflow-hidden"
+        style={{ backgroundColor: "var(--vs-cobalt)" }}
       >
-        <div className="max-w-6xl mx-auto px-5 sm:px-8 pt-12 pb-10">
-          <div className="max-w-2xl">
-            <p
-              className="section-label mb-3"
-              aria-hidden="true"
-            >
-              Multi-agent travel planning
-            </p>
+        <HeroGlobe className="hero-globe" />
+        <div className="relative max-w-[1200px] mx-auto px-5 sm:px-8 pt-12 pb-16 lg:pt-14 lg:pb-24 grid grid-cols-[minmax(0,1fr)] gap-12 lg:gap-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,500px)] xl:grid-cols-[minmax(0,1fr)_minmax(0,540px)] items-start">
+          <div className="lg:sticky lg:top-28 rise">
             <h1
-              className="text-3xl sm:text-4xl font-semibold tracking-tight mb-4"
-              style={{ color: "var(--color-text-primary)", letterSpacing: "-0.02em" }}
+              id="hero-heading"
+              className="display hero-echo"
+              style={{ fontSize: "clamp(3.25rem, 7.2vw, 5.75rem)" }}
             >
-              Every journey deserves a&nbsp;better plan.
+              <span className="hero-echo-face">Only what breaks gets replanned.</span>
+              <span className="hero-echo-shadow" aria-hidden="true">Only what breaks gets replanned.</span>
             </h1>
-            <p
-              className="text-base sm:text-lg leading-relaxed"
-              style={{ color: "var(--color-text-secondary)", maxWidth: "42rem" }}
-            >
-              VoyageSync creates adaptable travel plans backed by a dependency graph.
-              When disruptions happen — a delayed flight, a closed venue — only the
-              affected tasks are regenerated. The rest of your trip stays intact.
+            <p className="lede mt-7 max-w-[34rem]" style={{ color: "var(--vs-on-dark)" }}>
+              VoyageSync builds your trip as a graph of dependent tasks. When a flight is delayed or a venue
+              closes, only the tasks whose constraints actually break are regenerated, and nothing is booked
+              until you say yes.
             </p>
+
+          </div>
+
+          <div className="panel rise min-w-0 w-full" style={{ padding: "clamp(1.5rem, 3vw, 2.25rem)", boxShadow: "var(--shadow-lift)", animationDelay: "120ms" }}>
+            <h2 className="text-[1.75rem] font-black tracking-[-0.03em] mb-1">Plan a trip</h2>
+            <p className="meta mb-6">Tell us the goal. The orchestrator turns it into a task graph.</p>
+            <TripGoalForm onSubmit={handleSubmit} status={status} statusMessage={statusMessage} engineMode={engineMode} />
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* ── Main content ───────────────────────────────────────────── */}
-      <div className="max-w-6xl mx-auto px-5 sm:px-8 py-10">
-        <div className="flex flex-col lg:flex-row gap-8 items-start">
-
-          {/* ── Left column — form + USP ───────────────────────────── */}
-          <div className="flex-1 min-w-0">
-
-            {/* Form section header */}
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-lg font-semibold" style={{ color: "var(--color-text-primary)" }}>
-                Create a new trip
-              </h2>
-              <span
-                className="text-xs font-medium px-2.5 py-1 rounded-full"
-                style={
-                  online
-                    ? {
-                        backgroundColor: "var(--color-accent-light)",
-                        color: "var(--color-accent)",
-                        border: "1px solid var(--color-accent-light)",
-                      }
-                    : {
-                        backgroundColor: "var(--color-warning-bg)",
-                        color: "#8a6320",
-                        border: "1px solid var(--color-warning-border)",
-                      }
-                }
-              >
-                {online ? `Engine online · ${engineMode} mode` : "Engine offline"}
-              </span>
-            </div>
-
-            <TripGoalForm onSubmit={handleSubmit} status={status} statusMessage={statusMessage} />
-
-            {/* ── Itinerary, or the USP illustration before planning ── */}
-            <div className="mt-8" id="planning">
-              <AdaptivePlanPreview itinerary={itinerary} />
-            </div>
+      {/* ── 2. Your plan ─────────────────────────────────────────────── */}
+      <section id="planning" className="max-w-[1200px] mx-auto px-5 sm:px-8 py-16 lg:py-24">
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px] items-start">
+          <div className="min-w-0">
+            <AdaptivePlanPreview itinerary={itinerary} />
           </div>
 
-          {/* ── Right sidebar ─────────────────────────────────────── */}
-          <div className="w-full lg:w-72 xl:w-80 shrink-0" id="trips">
-            <div
-              className="rounded-xl p-5 sticky top-20"
-              style={{
-                backgroundColor: "var(--color-surface)",
-                border: "1px solid var(--color-border)",
-                boxShadow: "var(--shadow-card)",
-              }}
-            >
-              <UpcomingTrips
-                submitted={submitted}
-                destination={lastValues?.destination ?? savedTrip?.destination}
-                dates={lastValues ? `${lastValues.departureDate} – ${lastValues.returnDate}` : savedTrip?.dates}
-              />
+          <aside id="trips" className="panel-fog lg:sticky lg:top-24" aria-label="Trips and system status">
+            <UpcomingTrips
+              submitted={submitted}
+              destination={lastValues?.destination ?? savedTrip?.destination}
+              dates={lastValues ? `${lastValues.departureDate} – ${lastValues.returnDate}` : savedTrip?.dates}
+            />
 
-              {/* Divider */}
-              <div
-                className="my-4"
-                style={{ borderTop: "1px solid var(--color-border-subtle)" }}
-                role="separator"
-              />
+            <hr className="divider my-6" style={{ borderColor: "rgba(14,15,12,0.1)" }} />
 
-              {/* Phase status card */}
-              <div>
-                <p className="section-label mb-3">System status</p>
-                <ul className="space-y-2" role="list">
-                  <StatusRow label="Health endpoint" status={online ? "ok" : "offline"} />
-                  <StatusRow label="Planning engine" status={online ? "ok" : "offline"} />
-                  <StatusRow label="Flight agents" status={online ? "ok" : "offline"} />
-                  <StatusRow label="Hotel agents" status={online ? "ok" : "offline"} />
-                  <StatusRow label="Orchestrator" status={online ? "ok" : "offline"} />
-                </ul>
-                <p className="text-xs mt-3" style={{ color: "var(--color-text-muted)" }}>
-                  {online
-                    ? engineMode === "mock"
-                      ? "Mock mode: agents use recorded API responses and deterministic sample data."
-                      : "Live mode: agents without API keys fall back to mock data."
-                    : "Start the backend to enable planning."}
-                </p>
-              </div>
-            </div>
-          </div>
-
+            <h2 className="text-base font-bold mb-3" style={{ color: "var(--vs-forest)" }}>System status</h2>
+            <ul className="space-y-2.5" role="list">
+              <StatusRow label="Health endpoint" online={online} />
+              <StatusRow label="Planning engine" online={online} />
+              <StatusRow label="Flight agents" online={online} />
+              <StatusRow label="Hotel agents" online={online} />
+              <StatusRow label="Orchestrator" online={online} />
+            </ul>
+            <p className="text-sm mt-4" style={{ color: "var(--vs-charcoal)" }}>
+              {online
+                ? engineMode === "mock"
+                  ? "Mock mode: agents use recorded API responses and deterministic sample data."
+                  : "Live mode: agents without API keys fall back to mock data."
+                : "Start the backend to enable planning."}
+            </p>
+          </aside>
         </div>
+      </section>
 
-        {/* ── Live demo: graph, disruptions, approvals, metrics ───── */}
-        {tripId && (
-          <div className="mt-10">
+      {/* ── 3. Live plan ─────────────────────────────────────────────── */}
+      {tripId && (
+        <div style={{ background: "linear-gradient(180deg, var(--vs-cobalt-wash), var(--vs-fog-soft) 40%)" }}>
+          <div className="max-w-[1200px] mx-auto px-5 sm:px-8 py-16 lg:py-24">
             <TripWorkspace key={tripId} tripId={tripId} onItinerary={setItinerary} />
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </>
   );
 }
 
-/* ── Status indicator row ─────────────────────────────────────── */
-function StatusRow({ label, status }: { label: string; status: "ok" | "offline" }) {
+function StatusRow({ label, online }: { label: string; online: boolean }) {
   return (
-    <li className="flex items-center justify-between">
-      <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>{label}</span>
-      <span className="flex items-center gap-1.5 text-xs font-medium" style={{ color: status === "ok" ? "var(--color-accent)" : "var(--color-text-muted)" }}>
+    <li className="flex items-center justify-between text-[0.9375rem]">
+      <span style={{ color: "var(--vs-charcoal)" }}>{label}</span>
+      <span className="flex items-center gap-2 font-semibold" style={{ color: online ? "var(--vs-forest)" : "var(--vs-slate)" }}>
         <span
-          className="inline-block w-1.5 h-1.5 rounded-full"
-          style={{ backgroundColor: status === "ok" ? "var(--color-accent)" : "var(--color-text-muted)" }}
+          className="inline-block w-2 h-2 rounded-full"
+          style={{ backgroundColor: online ? "var(--vs-spruce)" : "var(--vs-pebble)" }}
           aria-hidden="true"
         />
-        {status === "ok" ? "Online" : "Offline"}
+        {online ? "Online" : "Offline"}
       </span>
     </li>
   );

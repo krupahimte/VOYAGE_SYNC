@@ -1,71 +1,181 @@
 import { BarChart3 } from "lucide-react";
-import type { ReplanMetrics, StrategyMetrics } from "../types/live";
-
-const STRATEGY_LABEL: Record<string, string> = { contract: "Ours", naive: "B2 naive", full: "B1 full" };
+import type { ReplanMetrics, Strategy } from "../types/live";
+import { strategyInfo } from "../lib/strategies";
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
-const ROWS: Array<{ label: string; hint: string; value: (m: StrategyMetrics) => string; better?: "high" | "low"; raw?: (m: StrategyMetrics) => number }> = [
-  { label: "Tasks regenerated", hint: "|R|", value: (m) => String(m.regenerated_count), better: "low", raw: (m) => m.regenerated_count },
-  { label: "Replan precision", hint: "|R∩A| / |R|", value: (m) => pct(m.precision), better: "high", raw: (m) => m.precision },
-  { label: "Replan recall", hint: "|R∩A| / |A|", value: (m) => pct(m.recall), better: "high", raw: (m) => m.recall },
-  { label: "Replan F1", hint: "harmonic mean", value: (m) => pct(m.f1), better: "high", raw: (m) => m.f1 },
-  { label: "Plan stability", hint: "visible items unchanged", value: (m) => pct(m.stability), better: "high", raw: (m) => m.stability },
-  { label: "Constraints satisfied", hint: "contracts holding", value: (m) => `${m.contracts_holding}/${m.contracts_total}` },
-  { label: "Recovery latency", hint: "event → valid plan", value: (m) => `${Math.round(m.latency_ms)} ms` },
-  { label: "Cost of replan", hint: "LLM + API calls", value: (m) => `${m.llm_calls} LLM · ${m.api_calls} API` },
-];
+type Bench = {
+  caption: string;
+  source: string;
+  columns: Array<{ strategy: Strategy; label: string }>;
+  /** `best` is the column index of the best value in the row (bold). */
+  rows: Array<{ label: string; values: string[]; best?: number }>;
+};
 
-/** This replan's precision, recall and stability next to the B1 full-replan baseline. */
-export default function MetricsPanel({ metrics }: { metrics: ReplanMetrics | null }) {
+/** v2 operational metrics, 160 scenarios, drift on (paper Table II). */
+const V2: Bench = {
+  caption: "Operational metrics, 160 scenarios, drift on",
+  source: "E1 against the two baselines.",
+  columns: [
+    { strategy: "contract", label: "E1 contract-based dependency" },
+    { strategy: "naive", label: "B2 naive" },
+    { strategy: "full", label: "B1 full" },
+  ],
+  rows: [
+    { label: "Plan-valid runs (%)", values: ["93.8", "93.8", "93.8"] },
+    { label: "Contract satisfaction (%)", values: ["99.8", "99.8", "99.8"] },
+    { label: "User-requirement satisf. (%)", values: ["88.9", "89.7", "89.4"], best: 1 },
+    { label: "Requirement regression (%)", values: ["5.0", "4.4", "5.0"], best: 1 },
+    { label: "Travel cost change (% budget)", values: ["3.07", "2.46", "3.02"], best: 1 },
+    { label: "API calls / replan", values: ["1.64", "5.69", "14.26"], best: 0 },
+    { label: "Task preservation, unaffected (%)", values: ["99.95", "78.05", "59.87"], best: 0 },
+    { label: "Replanning scope (%)", values: ["15.3", "41.0", "94.5"], best: 0 },
+    { label: "Strict recovery (%)", values: ["88.8", "89.4", "88.8"], best: 1 },
+  ],
+};
+
+/** v3 repair search, held-out benchmark, 760 scenarios, drift on (paper Tables III-A to III-C). */
+const V3: Bench = {
+  caption: "Repair search, 760 held-out scenarios, drift on",
+  source: "E2 against E1; the baselines were not run in this stage.",
+  columns: [
+    { strategy: "contract", label: "E1 contract-based dependency" },
+    { strategy: "beam", label: "E2 contract-based + beam" },
+  ],
+  rows: [
+    { label: "Feasible, all 7 hard constraints (%)", values: ["94.7", "94.7"] },
+    { label: "Silent failures (%)", values: ["5.3", "0"], best: 1 },
+    { label: "Conflicts reported (%)", values: ["0", "5.3"] },
+    { label: "Fitness (higher is better)", values: ["−0.336", "−0.316"], best: 1 },
+    { label: "Cost change / budget", values: ["0.103", "0.080"], best: 1 },
+    { label: "Tasks regenerated", values: ["3.35", "3.11"], best: 1 },
+    { label: "Matches the exhaustive optimum (%)", values: ["64.4", "92.2"], best: 1 },
+    { label: "API calls / replan", values: ["2.39", "11.83"], best: 0 },
+  ],
+};
+
+/** Benchmark results for the selected strategy, plus this replan's live comparison with B1 when measuring is on. */
+export default function MetricsPanel({
+  metrics,
+  strategy,
+  humanize,
+}: {
+  metrics: ReplanMetrics | null;
+  strategy: Strategy;
+  humanize: (text: string) => string;
+}) {
+  const bench = strategy === "beam" ? V3 : V2;
+  const selected = bench.columns.findIndex((c) => c.strategy === strategy);
+  const runCode = metrics ? strategyInfo(metrics.replan.strategy)?.code ?? metrics.replan.strategy : "";
+
   return (
-    <section className="card p-5" aria-labelledby="metrics-heading">
-      <div className="flex items-center gap-2 mb-1">
-        <BarChart3 size={15} strokeWidth={1.75} style={{ color: "var(--color-accent)" }} aria-hidden="true" />
-        <h3 id="metrics-heading" className="text-sm font-semibold">Replan metrics</h3>
+    <section className="panel panel-wash-cobalt" aria-labelledby="metrics-heading">
+      <div className="flex items-center gap-3 mb-2">
+        <span className="panel-icon" style={{ background: "var(--vs-cobalt)", color: "#fff" }} aria-hidden="true">
+          <BarChart3 size={17} strokeWidth={2.25} />
+        </span>
+        <h3 id="metrics-heading" className="panel-title">Replan metrics</h3>
       </div>
       {!metrics ? (
-        <p className="text-xs" style={{ color: "var(--color-text-muted)" }}>
+        <p className="meta mt-1 mb-5">
           Simulate a disruption with measuring switched on to compare this replan with a full replan (B1).
         </p>
       ) : (
         <>
-          <p className="text-xs mb-3" style={{ color: "var(--color-text-muted)" }}>
-            Oracle affected set A ({metrics.oracle.affected.length}): {metrics.oracle.affected.join(", ") || "none"}
+          <p className="meta mb-5">
+            Tasks the oracle says were truly affected ({metrics.oracle.affected.length}): {metrics.oracle.affected.map(humanize).join(", ") || "none"}
           </p>
-          <table className="w-full text-xs" style={{ borderCollapse: "collapse" }}>
-            <thead>
-              <tr style={{ color: "var(--color-text-muted)" }}>
-                <th className="text-left font-medium pb-2">Metric</th>
-                <th className="text-right font-medium pb-2">{STRATEGY_LABEL[metrics.replan.strategy] ?? metrics.replan.strategy}</th>
-                <th className="text-right font-medium pb-2">B1 full</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ROWS.map((r) => {
-                const a = r.raw?.(metrics.replan);
-                const b = r.raw?.(metrics.b1);
-                const wins = r.better && a !== undefined && b !== undefined && a !== b
-                  ? (r.better === "high" ? a > b : a < b)
-                  : false;
-                return (
-                  <tr key={r.label} style={{ borderTop: "1px solid var(--color-border-subtle)" }}>
-                    <td className="py-1.5" title={r.hint} style={{ color: "var(--color-text-secondary)" }}>{r.label}</td>
-                    <td className="py-1.5 text-right tabular-nums font-semibold" style={{ color: wins ? "var(--color-accent)" : "var(--color-text-primary)" }}>
-                      {r.value(metrics.replan)}
-                    </td>
-                    <td className="py-1.5 text-right tabular-nums" style={{ color: "var(--color-text-secondary)" }}>{r.value(metrics.b1)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <p className="text-xs mt-3" style={{ color: "var(--color-text-muted)" }}>
-            One run on this trip; B1 runs on a copy and never touches your plan or bookings. The benchmark over 100+
-            scenarios comes from the evaluation harness.
-          </p>
+          <div className="grid grid-cols-2 gap-3 mb-6">
+            <Versus label="tasks regenerated" code={runCode} ours={String(metrics.replan.regenerated_count)} base={String(metrics.b1.regenerated_count)} />
+            <Versus label="plan unchanged" code={runCode} ours={pct(metrics.replan.stability)} base={pct(metrics.b1.stability)} />
+          </div>
         </>
       )}
+
+      <p className="text-sm font-semibold" style={{ color: "var(--vs-charcoal)" }}>{bench.caption}</p>
+      <p className="text-sm mb-3" style={{ color: "var(--vs-slate)" }}>
+        Showing {strategyInfo(strategy)?.full}. {bench.source}
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-[0.9375rem]" style={{ borderCollapse: "separate", borderSpacing: 0 }}>
+          <thead>
+            <tr>
+              <th className="text-left font-semibold pb-2.5 text-sm align-bottom" style={{ color: "var(--vs-slate)" }}>Metric</th>
+              {bench.columns.map((c, ci) => {
+                const on = ci === selected;
+                return (
+                  <th
+                    key={c.strategy}
+                    scope="col"
+                    className="text-right pb-2.5 pt-2.5 px-3 text-sm align-bottom"
+                    style={{
+                      color: on ? "var(--vs-forest)" : "var(--vs-slate)",
+                      fontWeight: on ? 700 : 600,
+                      background: on ? "var(--vs-mist)" : undefined,
+                      borderRadius: on ? "10px 10px 0 0" : undefined,
+                    }}
+                  >
+                    {c.label}
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {bench.rows.map((r, i) => {
+              const last = i === bench.rows.length - 1;
+              return (
+                <tr key={r.label}>
+                  <td className="py-2.5 pr-2" style={{ color: "var(--vs-charcoal)", borderTop: "1px solid var(--vs-fog)" }}>{r.label}</td>
+                  {r.values.map((v, ci) => {
+                    const on = ci === selected;
+                    const best = r.best === ci;
+                    return (
+                      <td
+                        key={ci}
+                        className="py-2.5 px-3 text-right tabular"
+                        style={{
+                          background: on ? "var(--vs-mist)" : undefined,
+                          color: on ? "var(--vs-forest)" : "var(--vs-charcoal)",
+                          fontWeight: best ? 800 : 400,
+                          borderTop: on ? "1px solid rgba(22,51,0,0.08)" : "1px solid var(--vs-fog)",
+                          borderRadius: on && last ? "0 0 10px 10px" : undefined,
+                        }}
+                      >
+                        {v}
+                        {best && <span className="sr-only"> (best)</span>}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-sm mt-4" style={{ color: "var(--vs-slate)" }}>
+        Bold marks the best value in each row; the highlighted column is the strategy you selected. Live comparisons
+        run B1 on a copy and never touch your plan or bookings.
+      </p>
     </section>
+  );
+}
+
+function Versus({ label, code, ours, base }: { label: string; code: string; ours: string; base: string }) {
+  return (
+    <div
+      className="p-4"
+      style={{
+        background: "var(--vs-cobalt)",
+        backgroundImage: "radial-gradient(80% 70% at 100% 0%, rgba(61,123,255,0.5), transparent 70%)",
+        borderRadius: "var(--radius-card)",
+      }}
+    >
+      <p className="tabular leading-none" style={{ color: "var(--vs-lime)" }}>
+        <span className="text-[2.25rem] font-black tracking-[-0.04em]">{ours}</span>
+        <span className="text-base font-semibold" style={{ color: "var(--vs-on-dark-soft)" }}> vs {base}</span>
+      </p>
+      <p className="text-sm mt-2" style={{ color: "var(--vs-on-dark-soft)" }}>{label}, {code} vs B1 full</p>
+    </div>
   );
 }

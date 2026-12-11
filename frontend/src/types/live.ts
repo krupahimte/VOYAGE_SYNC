@@ -45,7 +45,8 @@ export interface GateAction {
   why: string;
   event_id: string;
   option: Record<string, unknown>;
-  changes: Array<{ field: string; old: unknown; new: unknown }>;
+  /** Booking cards carry old/new; a conflict (DECIDE) card carries the task and why it is stale. */
+  changes: Array<{ field: string; old?: unknown; new?: unknown; reason?: string }>;
   currency: string;
   amount: number;
   old_amount: number | null;
@@ -68,7 +69,7 @@ export interface DisruptionPreset {
   description: string;
 }
 
-export type Strategy = "contract" | "naive" | "full";
+export type Strategy = "contract" | "beam" | "naive" | "full";
 
 export interface StrategyMetrics {
   strategy: string;
@@ -93,7 +94,7 @@ export interface ReplanMetrics {
 
 export interface DisruptionResult {
   trip_id: string;
-  status: "replanned" | "no_effect" | "duplicate" | "invalid";
+  status: "replanned" | "no_effect" | "duplicate" | "invalid" | "conflict";
   message: string;
   event: { event_id: string; type: string; target_node: string; new_facts: Record<string, unknown> };
   broken_edges: string[][];

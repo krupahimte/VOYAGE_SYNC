@@ -17,6 +17,7 @@ import "reactflow/dist/style.css";
 import { Bus, Calendar, CloudSun, Hotel, Plane, Wallet } from "lucide-react";
 import type { TaskSummary } from "../types/trip";
 import type { GraphEdge, NodeHighlight, TripGraph as TripGraphData } from "../types/live";
+import { EDGE, STATUS } from "../lib/status";
 
 /**
  * Live Task Dependency Graph (React Flow).
@@ -27,20 +28,19 @@ import type { GraphEdge, NodeHighlight, TripGraph as TripGraphData } from "../ty
  * Hover an edge to see its contract and whether it currently holds.
  */
 
-const NODE_W = 178;
-const NODE_H = 62;
+const NODE_W = 188;
+const NODE_H = 70;
 const COL_GAP = 70;
 const ROW_GAP = 16;
+const MOBILE_ZOOM = 0.75;
 
 const PALETTE = {
-  done: { border: "var(--color-border)", bg: "var(--color-surface)", accent: "var(--color-text-muted)", label: "Done" },
-  disrupted: { border: "#c46060", bg: "#fbefef", accent: "#b04040", label: "Disrupted" },
-  stale: { border: "#e0b65c", bg: "#fdf6ec", accent: "#b87c20", label: "Stale" },
-  regenerated: { border: "#5a7f5b", bg: "#ecf2ec", accent: "#3a5a3b", label: "Regenerated" },
-  failed: { border: "#c46060", bg: "#fbefef", accent: "#b04040", label: "Failed" },
+  done: STATUS.done,
+  disrupted: STATUS.disrupted,
+  stale: STATUS.stale,
+  regenerated: STATUS.regenerated,
+  failed: STATUS.failed,
 } as const;
-
-const AWAITING = "#4f6a9a";
 
 type Palette = keyof typeof PALETTE;
 
@@ -53,7 +53,7 @@ interface TaskNodeData {
 
 const hhmm = (iso: unknown) => (typeof iso === "string" && iso.length >= 16 ? iso.slice(11, 16) : "");
 
-function describe(node: TaskSummary): { title: string; sub: string } {
+export function describe(node: TaskSummary): { title: string; sub: string } {
   const o = (node.output ?? {}) as Record<string, any>;
   switch (node.type) {
     case "FLIGHT": {
@@ -79,7 +79,7 @@ function describe(node: TaskSummary): { title: string; sub: string } {
     case "WEATHER":
       return {
         title: `Weather day ${node.id.match(/\d+/)?.[0] ?? ""}`,
-        sub: String(o.condition ?? "").replace("_", " ") + (o.is_storm ? " ⚠" : ""),
+        sub: String(o.condition ?? "").replace("_", " ") + (o.is_storm ? " · storm" : ""),
       };
     case "BUDGET":
       return {
@@ -92,62 +92,55 @@ function describe(node: TaskSummary): { title: string; sub: string } {
 }
 
 const ICONS: Record<string, React.ReactNode> = {
-  FLIGHT: <Plane size={13} strokeWidth={1.75} />,
-  STAY: <Hotel size={13} strokeWidth={1.75} />,
-  TRANSFER: <Bus size={13} strokeWidth={1.75} />,
-  DAY_PLAN: <Calendar size={13} strokeWidth={1.75} />,
-  WEATHER: <CloudSun size={13} strokeWidth={1.75} />,
-  BUDGET: <Wallet size={13} strokeWidth={1.75} />,
+  FLIGHT: <Plane size={14} strokeWidth={2} />,
+  STAY: <Hotel size={14} strokeWidth={2} />,
+  TRANSFER: <Bus size={14} strokeWidth={2} />,
+  DAY_PLAN: <Calendar size={14} strokeWidth={2} />,
+  WEATHER: <CloudSun size={14} strokeWidth={2} />,
+  BUDGET: <Wallet size={14} strokeWidth={2} />,
 };
 
 const TaskNodeView = memo(function TaskNodeView({ data }: NodeProps<TaskNodeData>) {
   const { node, highlight, visible, selected } = data;
   const key: Palette = node.status === "FAILED" ? "failed" : highlight ?? "done";
-  const p = PALETTE[key];
-  const awaiting = node.status === "AWAITING_APPROVAL";
+  const awaiting = node.status === "AWAITING_APPROVAL" && key === "done";
+  const p = awaiting ? STATUS.awaiting : PALETTE[key];
   const { title, sub } = describe(node);
-  const badge = awaiting && key === "done" ? "Awaiting approval" : node.status === "STALE" ? "Stale" : p.label;
+  const badge = node.status === "STALE" && key === "done" ? "Stale" : p.label;
   return (
     <div
       style={{
         width: NODE_W,
         height: NODE_H,
-        borderRadius: 8,
-        padding: "7px 9px",
+        borderRadius: 10,
+        padding: "8px 10px",
         background: p.bg,
-        border: awaiting ? `1.5px dashed ${AWAITING}` : `1.5px solid ${p.border}`,
-        boxShadow: selected ? "0 0 0 3px rgba(58,90,59,0.25)" : "var(--shadow-card)",
+        border: `1.5px ${p.dashed ? "dashed" : "solid"} ${p.border}`,
+        boxShadow: selected ? "0 0 0 3px #163300" : "none",
         opacity: visible ? 1 : 0,
-        transform: visible ? "none" : "translateY(6px)",
-        transition: "opacity 0.35s ease, transform 0.35s ease, background-color 0.4s, border-color 0.4s",
-        fontSize: 11,
+        transform: visible ? "none" : "translateY(8px) scale(0.98)",
+        transition: "opacity 0.45s cubic-bezier(0.16,1,0.3,1), transform 0.45s cubic-bezier(0.16,1,0.3,1), background-color 0.5s, border-color 0.5s",
+        fontSize: 12,
         lineHeight: 1.3,
         cursor: "pointer",
+        fontFamily: "Inter, system-ui, sans-serif",
       }}
       title={`${node.id} · ${node.status} · v${node.version}`}
     >
       <Handle type="target" position={Position.Left} style={{ opacity: 0 }} />
-      <div className="flex items-center justify-between gap-1">
-        <span className="flex items-center gap-1 min-w-0" style={{ color: p.accent === PALETTE.done.accent ? "var(--color-accent)" : p.accent }}>
-          {ICONS[node.type]}
-          <span className="font-semibold truncate" style={{ color: "var(--color-text-primary)" }}>{title}</span>
-        </span>
+      <div className="flex items-center gap-1.5 min-w-0" style={{ color: key === "regenerated" ? "#163300" : p.fg }}>
+        {ICONS[node.type]}
+        <span className="font-semibold truncate" style={{ color: "#0e0f0c" }}>{title}</span>
       </div>
-      <div className="truncate" style={{ color: "var(--color-text-muted)", marginTop: 2 }}>{sub}</div>
-      <div className="flex items-center justify-between" style={{ marginTop: 3 }}>
+      <div className="truncate" style={{ color: key === "regenerated" ? "#163300" : "#6a6c6a", marginTop: 2 }}>{sub}</div>
+      <div className="flex items-center justify-between" style={{ marginTop: 4 }}>
         <span
-          className="font-medium"
-          style={{
-            fontSize: 10,
-            padding: "0 6px",
-            borderRadius: 10,
-            color: awaiting && key === "done" ? AWAITING : p.accent,
-            background: awaiting && key === "done" ? "#eef2f9" : key === "done" ? "var(--color-bg-alt)" : "rgba(255,255,255,0.6)",
-          }}
+          className="font-semibold"
+          style={{ fontSize: 10.5, padding: "1px 7px", borderRadius: 9999, color: p.tagFg, background: p.tagBg }}
         >
           {badge}
         </span>
-        <span style={{ fontSize: 10, color: "var(--color-text-muted)" }}>v{node.version}</span>
+        <span className="tabular" style={{ fontSize: 10.5, color: key === "regenerated" ? "#163300" : "#6a6c6a" }}>v{node.version}</span>
       </div>
       <Handle type="source" position={Position.Right} style={{ opacity: 0 }} />
     </div>
@@ -170,22 +163,23 @@ function ContractEdgeView(props: EdgeProps<ContractEdgeData>) {
       {data?.hovered && edge && (
         <EdgeLabelRenderer>
           <div
-            className="rounded-lg px-3 py-2 text-xs"
+            className="px-3.5 py-2.5 text-xs"
             style={{
               position: "absolute",
               transform: `translate(-50%, -110%) translate(${labelX}px, ${labelY}px)`,
-              background: "var(--color-surface)",
-              border: `1px solid ${edge.holds === false ? "#c46060" : "var(--color-border)"}`,
-              boxShadow: "var(--shadow-raised)",
+              background: "var(--vs-cobalt-deep)",
+              color: "#fff",
+              borderRadius: 10,
+              boxShadow: "var(--shadow-float)",
               maxWidth: 280,
               pointerEvents: "none",
               zIndex: 1000,
             }}
           >
-            <p className="font-semibold" style={{ color: "var(--color-text-primary)" }}>{edge.contract}</p>
-            <p style={{ color: "var(--color-text-secondary)" }}>{edge.description}</p>
-            <p style={{ color: edge.holds === false ? "#b04040" : "var(--color-accent)", marginTop: 2 }}>
-              {edge.holds === false ? "✗ broken" : "✓ holds"}
+            <p className="font-semibold" style={{ color: "var(--vs-lime)" }}>{edge.contract}</p>
+            <p style={{ color: "var(--vs-on-dark-soft)" }}>{edge.description}</p>
+            <p className="font-semibold" style={{ color: edge.holds === false ? "#ff9b94" : "#fff", marginTop: 3 }}>
+              {edge.holds === false ? "Broken" : "Holds"}
               {edge.explanation ? ` — ${edge.explanation}` : ""}
             </p>
           </div>
@@ -249,9 +243,22 @@ export default function TripGraph({
   const [shownDepth, setShownDepth] = useState(-1);
   const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
   const flow = useRef<ReactFlowInstance | null>(null);
+  const [narrow, setNarrow] = useState(() => window.innerWidth < 768);
+  const narrowRef = useRef(narrow);
+  const contentH = useMemo(() => Math.max(0, ...Object.values(pos).map((p) => p.y)) + NODE_H, [pos]);
+  // Phones keep a legible zoom and pan from the first column instead of shrinking the whole graph.
+  const height = narrow ? Math.round(contentH * MOBILE_ZOOM + 40) : 580;
+  const fit = (duration?: number) => {
+    if (narrowRef.current) flow.current?.setViewport({ x: 16, y: 20, zoom: MOBILE_ZOOM }, { duration });
+    else flow.current?.fitView({ padding: 0.08, duration });
+  };
 
   useEffect(() => {
-    const refit = () => flow.current?.fitView({ padding: 0.08 });
+    const refit = () => {
+      narrowRef.current = window.innerWidth < 768;
+      setNarrow(narrowRef.current);
+      fit();
+    };
     window.addEventListener("resize", refit);
     return () => window.removeEventListener("resize", refit);
   }, []);
@@ -265,7 +272,7 @@ export default function TripGraph({
       setShownDepth(d);
       if (d >= maxDepth) {
         clearInterval(timer);
-        flow.current?.fitView({ padding: 0.08, duration: 300 });
+        fit(300);
       }
     }, 260);
     return () => clearInterval(timer);
@@ -295,7 +302,7 @@ export default function TripGraph({
         const id = `${e.source_id}->${e.destination_id}`;
         const visible = depth[e.source_id] <= shownDepth && depth[e.destination_id] <= shownDepth;
         const hot = Boolean(highlight[e.source_id] && highlight[e.destination_id]);
-        const colour = e.holds === false ? "#c46060" : hot ? "#c99a3e" : "#c9c3ba";
+        const colour = e.holds === false ? EDGE.broken : hot ? EDGE.hot : EDGE.idle;
         return {
           id,
           source: e.source_id,
@@ -316,7 +323,11 @@ export default function TripGraph({
   );
 
   return (
-    <div style={{ height: 560 }} className="rounded-lg" aria-label="Task dependency graph">
+    <div
+      className="graph-paper"
+      style={{ height, borderRadius: 28, boxShadow: "var(--shadow-ring)", overflow: "hidden" }}
+      aria-label="Task dependency graph"
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -324,7 +335,10 @@ export default function TripGraph({
         edgeTypes={edgeTypes}
         fitView
         fitViewOptions={{ padding: 0.08 }}
-        onInit={(instance) => (flow.current = instance)}
+        onInit={(instance) => {
+          flow.current = instance;
+          fit();
+        }}
         minZoom={0.3}
         maxZoom={1.6}
         zoomOnScroll={false}
@@ -342,24 +356,21 @@ export default function TripGraph({
 }
 
 export function GraphLegend() {
-  const item = (label: string, border: string, bg: string, dashed = false) => (
-    <span className="flex items-center gap-1.5">
-      <span
-        className="inline-block rounded"
-        style={{ width: 14, height: 10, background: bg, border: `1.5px ${dashed ? "dashed" : "solid"} ${border}` }}
-        aria-hidden="true"
-      />
-      {label}
-    </span>
-  );
+  const items = [STATUS.done, STATUS.disrupted, STATUS.stale, STATUS.regenerated, STATUS.awaiting];
   return (
-    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs" style={{ color: "var(--color-text-secondary)" }}>
-      {item("Done", PALETTE.done.border, PALETTE.done.bg)}
-      {item("Disrupted", PALETTE.disrupted.border, PALETTE.disrupted.bg)}
-      {item("Stale", PALETTE.stale.border, PALETTE.stale.bg)}
-      {item("Regenerated", PALETTE.regenerated.border, PALETTE.regenerated.bg)}
-      {item("Awaiting approval", AWAITING, "var(--color-surface)", true)}
-      <span style={{ color: "var(--color-text-muted)" }}>Hover an arrow to see its contract.</span>
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm" style={{ color: "var(--vs-charcoal)" }}>
+      {items.map((s) => (
+        <span key={s.label} className="flex items-center gap-2">
+          <span
+            className="inline-block"
+            style={{ width: 18, height: 12, borderRadius: 4, background: s.bg, border: `1.5px ${s.dashed ? "dashed" : "solid"} ${s.border}` }}
+            aria-hidden="true"
+          />
+          {s.label}
+        </span>
+      ))}
+      <span className="hidden md:inline" style={{ color: "var(--vs-charcoal)" }}>Hover an arrow to read its contract.</span>
+      <span className="md:hidden" style={{ color: "var(--vs-charcoal)" }}>Drag the graph to see every task.</span>
     </div>
   );
 }

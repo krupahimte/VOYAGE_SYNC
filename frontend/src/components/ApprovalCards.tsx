@@ -14,6 +14,9 @@ function fmtValue(v: unknown, currency: string): string {
   return v == null ? "—" : String(v);
 }
 
+/** A repair conflict: no plan meets every hard constraint and the user chooses. */
+const isDecision = (a: GateAction) => a.kind === "decide";
+
 /** T2 approval cards: option, old → new price and the difference, what changes, why. */
 export default function ApprovalCards({
   approvals,
@@ -33,101 +36,117 @@ export default function ApprovalCards({
   }
 
   async function approveAll() {
-    for (const a of approvals) await decide(a.action_id, "approve");
+    // A conflict is a real choice between two plans, so it is never accepted in bulk.
+    for (const a of approvals) if (!isDecision(a)) await decide(a.action_id, "approve");
   }
 
   return (
-    <section className="card p-5" aria-labelledby="approvals-heading">
-      <div className="flex items-center justify-between mb-1">
-        <div className="flex items-center gap-2">
-          <ShieldCheck size={15} strokeWidth={1.75} style={{ color: "var(--color-accent)" }} aria-hidden="true" />
-          <h3 id="approvals-heading" className="text-sm font-semibold">Approvals</h3>
-          <span
-            className="text-xs font-medium px-2 py-0.5 rounded-full"
-            style={{ backgroundColor: "var(--color-bg-alt)", color: "var(--color-text-muted)", border: "1px solid var(--color-border)" }}
-          >
-            {approvals.length}
+    <section className="panel-dark on-dark" aria-labelledby="approvals-heading">
+      <div className="flex items-center justify-between gap-3 mb-1">
+        <div className="flex items-center gap-2.5">
+          <span className="panel-icon" style={{ background: "var(--vs-lime)", color: "var(--vs-cobalt)" }} aria-hidden="true">
+            <ShieldCheck size={18} strokeWidth={2.25} />
           </span>
+          <h3 id="approvals-heading" className="text-[1.5rem] font-black tracking-[-0.03em]">Approvals</h3>
+          <span className="tag tabular">{approvals.length}</span>
         </div>
-        {approvals.length > 1 && (
-          <button type="button" className="chip" onClick={approveAll} disabled={busy !== null}>
+        {approvals.filter((a) => !isDecision(a)).length > 1 && (
+          <button type="button" className="btn-on-dark btn-sm" onClick={approveAll} disabled={busy !== null}>
             Approve all
           </button>
         )}
       </div>
-      <p className="text-xs mb-4" style={{ color: "var(--color-text-muted)" }}>
+      <p className="text-[0.9375rem] mb-6" style={{ color: "var(--vs-on-dark-soft)" }}>
         T2 actions (book, change, cancel, pay) never run without your approval, not even after a timeout.
       </p>
 
       {approvals.length === 0 ? (
-        <p className="text-xs rounded-lg p-4 text-center" style={{ border: "1.5px dashed var(--color-border)", color: "var(--color-text-muted)" }}>
+        <p
+          className="text-[0.9375rem] p-5 text-center"
+          style={{ border: "1.5px dashed rgba(255,255,255,0.28)", borderRadius: "var(--radius-card)", color: "var(--vs-on-dark-soft)" }}
+        >
           Nothing is waiting for approval.
         </p>
       ) : (
         <ul className="space-y-3" role="list">
           {approvals.map((a) => (
-            <li key={a.action_id} className="rounded-lg p-3" style={{ border: "1px solid var(--color-border)", backgroundColor: "var(--color-surface-raised)" }}>
-              <div className="flex items-start justify-between gap-2">
+            <li key={a.action_id} className="p-4" style={{ background: "var(--vs-paper)", borderRadius: "var(--radius-card)", color: "var(--vs-charcoal)" }}>
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold" style={{ color: "var(--color-text-primary)" }}>{a.title}</p>
-                  <p className="text-xs mt-0.5" style={{ color: "var(--color-text-muted)" }}>
-                    {a.tier} · {a.kind} · {a.refundable ? "refundable" : "non-refundable"}
-                  </p>
+                  <p className="font-semibold" style={{ color: "var(--vs-obsidian)" }}>{a.title}</p>
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    <span className="tag tag-blue">{a.tier}</span>
+                    <span className="tag tag-fog">{isDecision(a) ? "conflict" : a.kind}</span>
+                    {!isDecision(a) && (
+                      <span className={`tag ${a.refundable ? "" : "tag-fog"}`}>{a.refundable ? "refundable" : "non-refundable"}</span>
+                    )}
+                  </div>
                 </div>
-                <div className="text-right shrink-0">
+                {!isDecision(a) && <div className="text-right shrink-0">
                   {a.old_amount != null ? (
                     <>
-                      <p className="text-xs tabular-nums" style={{ color: "var(--color-text-muted)" }}>
+                      <p className="text-sm tabular" style={{ color: "var(--vs-slate)" }}>
                         <s>{fmtMoney(a.old_amount, a.currency)}</s> → {fmtMoney(a.amount, a.currency)}
                       </p>
                       <p
-                        className="text-xs font-semibold tabular-nums"
-                        style={{ color: (a.price_difference ?? 0) > 0 ? "#b04040" : "var(--color-accent)" }}
+                        className="text-lg font-black tabular tracking-[-0.02em]"
+                        style={{ color: (a.price_difference ?? 0) > 0 ? "var(--vs-red)" : "var(--vs-forest)" }}
                       >
                         {(a.price_difference ?? 0) > 0 ? "+" : ""}
                         {fmtMoney(a.price_difference, a.currency)}
                       </p>
                     </>
                   ) : (
-                    <p className="text-sm font-semibold tabular-nums">{fmtMoney(a.amount, a.currency)}</p>
+                    <p className="text-[1.375rem] font-black tabular tracking-[-0.02em]" style={{ color: "var(--vs-obsidian)" }}>
+                      {fmtMoney(a.amount, a.currency)}
+                    </p>
                   )}
-                </div>
+                </div>}
               </div>
 
-              {a.changes.length > 0 && (
-                <ul className="mt-2 space-y-0.5" role="list" aria-label="What changes">
+              {isDecision(a) && a.changes.length > 0 && (
+                <ul className="mt-3 space-y-0.5" role="list" aria-label="Tasks the best available plan would change">
                   {a.changes.map((c) => (
-                    <li key={c.field} className="text-xs" style={{ color: "var(--color-text-secondary)" }}>
-                      <span style={{ color: "var(--color-text-muted)" }}>{c.field.replace(/_/g, " ")}:</span>{" "}
-                      {fmtValue(c.old, a.currency)} → <strong className="font-medium">{fmtValue(c.new, a.currency)}</strong>
+                    <li key={c.field} className="text-sm">
+                      <strong className="font-semibold" style={{ color: "var(--vs-obsidian)" }}>{c.field.replace(/_/g, " ")}</strong>
+                      {c.reason ? <span style={{ color: "var(--vs-slate)" }}>: {c.reason}</span> : null}
                     </li>
                   ))}
                 </ul>
               )}
-              <p className="text-xs mt-2" style={{ color: "var(--color-text-secondary)" }}>
-                <span style={{ color: "var(--color-text-muted)" }}>Why:</span> {a.why}
+              {!isDecision(a) && a.changes.length > 0 && (
+                <ul className="mt-3 space-y-0.5" role="list" aria-label="What changes">
+                  {a.changes.map((c) => (
+                    <li key={c.field} className="text-sm">
+                      <span style={{ color: "var(--vs-slate)" }}>{c.field.replace(/_/g, " ")}:</span>{" "}
+                      {fmtValue(c.old, a.currency)} → <strong className="font-semibold" style={{ color: "var(--vs-obsidian)" }}>{fmtValue(c.new, a.currency)}</strong>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-sm mt-2">
+                <span style={{ color: "var(--vs-slate)" }}>Why:</span> {a.why}
               </p>
               {a.reminders > 0 && (
-                <p className="text-xs mt-1 flex items-center gap-1" style={{ color: "#9a6a28" }}>
-                  <BellRing size={11} aria-hidden="true" /> Reminder sent ×{a.reminders}: the offer is held, nothing is booked.
+                <p className="text-sm mt-1.5 flex items-center gap-1.5" style={{ color: "var(--vs-charcoal)" }}>
+                  <BellRing size={13} aria-hidden="true" /> Reminder sent ×{a.reminders}: the offer is held, nothing is booked.
                 </p>
               )}
               {(errors[a.action_id] || a.last_error) && (
-                <p className="text-xs mt-1" style={{ color: "var(--color-danger)" }}>{errors[a.action_id] || a.last_error}</p>
+                <p className="text-sm mt-1.5" style={{ color: "var(--vs-red)" }} role="alert">{errors[a.action_id] || a.last_error}</p>
               )}
 
-              <div className="flex gap-2 mt-3">
+              <div className="flex items-center gap-2 mt-4">
                 <button
                   type="button"
-                  className="btn-primary"
-                  style={{ padding: "0.4rem 1rem", fontSize: "0.8125rem" }}
+                  className="btn-primary btn-sm"
                   disabled={busy !== null}
                   onClick={() => decide(a.action_id, "approve")}
                 >
-                  {busy === a.action_id ? "Booking…" : "Approve"}
+                  {busy === a.action_id ? (isDecision(a) ? "Applying…" : "Booking…") : isDecision(a) ? "Accept best-effort plan" : "Approve"}
                 </button>
-                <button type="button" className="chip" disabled={busy !== null} onClick={() => decide(a.action_id, "reject")}>
-                  Reject
+                <button type="button" className="btn-secondary btn-sm" disabled={busy !== null} onClick={() => decide(a.action_id, "reject")}>
+                  {isDecision(a) ? "Keep current plan" : "Reject"}
                 </button>
               </div>
             </li>
